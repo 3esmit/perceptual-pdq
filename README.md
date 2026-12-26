@@ -4,7 +4,12 @@ Version 0.1.0
 
 PDQ image hashing in Rust with eight orientations and a minimum quality score.
 
-[**Benchmark results**](#performance) · **1.31× to 7.09× speedup** over the reference across 10 benchmark cases. Rust used **23.93% to 85.89% less time** per call. All 10 outputs matched their respective references.
+| API | Reference | Median time saved | Speedup range | Rust faster | Exact matches |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `hash` | pdqhash 0.2.9 | **75.17%** | 3.04×–7.09× | 5/5 | 5/5 |
+| `hash_threat_exchange` | ThreatExchange | **52.04%** | 1.31×–2.32× | 5/5 | 5/5 |
+
+Each case counts equally in the median. [See per-input timings and resource use](#performance).
 
 ## Usage
 
@@ -32,7 +37,7 @@ Use `hash` for pdqhash 0.2.9 or `hash_threat_exchange` for the C++ ThreatExchang
 
 ## Performance
 
-Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
+Times are medians per call. Time saved is the difference between the reference and Rust times divided by the reference time. Speedup is the reference time divided by the Rust time. Values above 1× favor Rust.
 
 ### `hash` vs. pdqhash 0.2.9
 
