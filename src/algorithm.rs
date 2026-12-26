@@ -6,7 +6,7 @@ use std::f64::consts::PI;
 use std::sync::LazyLock;
 
 pub fn hash(image: &Rgb<'_>) -> Vec<String> {
-    let (variants, quality) = compute(image);
+    let (variants, quality) = compute(image, Luma::Pdqhash);
     if quality >= 50 {
         variants
     } else {
@@ -14,15 +14,34 @@ pub fn hash(image: &Rgb<'_>) -> Vec<String> {
     }
 }
 
-/// Keep the raw PDQ result separate from the scanner's quality threshold.
-pub(crate) fn compute(image: &Rgb<'_>) -> (Vec<String>, i32) {
+// Conversion precedes every filtering stage. Rounding can change the median.
+#[derive(Clone, Copy)]
+enum Luma {
+    Pdqhash,
+    ThreatExchange,
+}
+
+pub(crate) fn threat_exchange(image: &Rgb<'_>) -> Vec<String> {
+    let (hashes, quality) = compute(image, Luma::ThreatExchange);
+    if quality < 50 {
+        Vec::new()
+    } else {
+        hashes
+    }
+}
+
+fn compute(image: &Rgb<'_>, luma: Luma) -> (Vec<String>, i32) {
     if image.width.min(image.height) < 5 {
         return (vec!["0".repeat(64); 8], 0);
     }
-    let samples = downsample(image);
+    let samples = downsample(image, luma);
     let quality = quality(&samples);
     let coefficients = dct(&samples);
     (variants(&coefficients), quality)
+}
+
+fn native_luma(p: &[u8]) -> f32 {
+    0.299_f32 * p[0] as f32 + 0.587_f32 * p[1] as f32 + 0.114_f32 * p[2] as f32
 }
 
 // Sliding box with clipped edges. A row uses one running sum, while a
@@ -58,13 +77,18 @@ fn box_filter(src: &[f32], dst: &mut [f32], sums: &mut [f32]) {
     }
 }
 
-fn downsample(image: &Rgb<'_>) -> [[f32; 64]; 64] {
+fn downsample(image: &Rgb<'_>, mode: Luma) -> [[f32; 64]; 64] {
     let (w, h) = (image.width, image.height);
     // The bindings convert the NumPy luma expression to f32 after addition.
     let mut luma: Vec<f32> = image
         .pixels
         .chunks_exact(3)
-        .map(|p| (0.299 * p[0] as f64 + 0.587 * p[1] as f64 + 0.114 * p[2] as f64) as f32)
+        .map(|p| match mode {
+            Luma::Pdqhash => {
+                (0.299 * p[0] as f64 + 0.587 * p[1] as f64 + 0.114 * p[2] as f64) as f32
+            }
+            Luma::ThreatExchange => native_luma(p),
+        })
         .collect();
     let mut tmp = vec![0.0; w * h];
     let mut sums = vec![0.0; w];
@@ -127,7 +151,7 @@ pub fn features(rgb: &[u8; 64 * 64 * 3]) -> [f32; 256] {
     let samples = array::from_fn(|y| {
         array::from_fn(|x| {
             let p = &rgb[(64 * y + x) * 3..];
-            0.299_f32 * p[0] as f32 + 0.587_f32 * p[1] as f32 + 0.114_f32 * p[2] as f32
+            native_luma(p)
         })
     });
     let coefficients = dct(&samples);
@@ -182,7 +206,7 @@ mod tests {
             height: 188,
             pixels: &pixels,
         };
-        assert_eq!(compute(&image).1, 50);
+        assert_eq!(compute(&image, Luma::Pdqhash).1, 50);
         assert_eq!(
             hash(&image),
             [
@@ -201,7 +225,7 @@ mod tests {
             height: 187,
             pixels: &pixels[..317 * 187 * 3],
         };
-        assert_eq!(compute(&cropped).1, 49);
+        assert_eq!(compute(&cropped, Luma::Pdqhash).1, 49);
         assert!(hash(&cropped).is_empty());
     }
 }
