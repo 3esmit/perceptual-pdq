@@ -1,21 +1,25 @@
-# perceptual-pdq
+# pdq
+
+Version 0.1.0
 
 PDQ image hashing in Rust with eight orientations and a minimum quality score.
+
+[**Benchmark results**](#performance) · **1.31× to 7.09× speedup** over the reference across 10 benchmark cases. Rust used **23.93% to 85.89% less time** per call. All 10 outputs matched their respective references.
 
 ## Usage
 
 Add the library to a Rust project with Cargo.
 
 ```sh
-cargo add --git https://github.com/3esmit/perceptual-pdq.git perceptual-pdq
+cargo add --git https://github.com/3esmit/rust-pdq.git --branch release/0.1 pdq
 ```
 
 ```rust
-use perceptual_pdq::Rgb;
+use pdq::Rgb;
 
 let rgb = vec![127; 64 * 64 * 3];
 let image = Rgb { width: 64, height: 64, pixels: &rgb };
-let signature = perceptual_pdq::hash(&image).unwrap();
+let signature = pdq::hash(&image).unwrap();
 ```
 
 Pass one decoded `Rgb` image with each dimension between 1 and 1024 pixels. Supply exactly `width * height * 3` bytes of packed RGB8 in row-major order, with orientation already applied.
@@ -24,35 +28,44 @@ The `Vec<String>` is empty for quality scores below 50. Otherwise it contains ei
 
 The original comes first, followed by rotations of 90°, 180° and 270° and reflections across the X axis, Y axis, diagonal and antidiagonal. A side shorter than five pixels gives a quality score of zero.
 
-Use `hash` for pdqhash 0.2.9 or `hash_threat_exchange` for the C++ ThreatExchange dihedral hashes at 6f96957. Both are pure Rust and apply the same quality cutoff. The binding rounds luminance after adding the three channels in double precision. The C++ version uses single precision throughout. Choose the same function for indexing and lookup.
+Use `hash` for pdqhash 0.2.9 or `hash_threat_exchange` for the C++ ThreatExchange dihedral hashes. Both are pure Rust and apply the same quality cutoff. The binding rounds luminance after adding the three channels in double precision. The C++ profile uses single precision throughout. Choose the same function for indexing and lookup.
 
-## Implementation notes
+## Performance
 
-The vertical box filter updates every column sum in one pass over contiguous rows. It adds incoming samples before subtracting outgoing ones, preserving single-precision rounding even for a one-pixel window. All eight orientations share one DCT, with transposition and sign changes applied to its coefficients. The two luminance profiles produced different results on 46 of 247 test images, and each matched its own reference on all 247.
+Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
 
-### Lossless index storage
+### `hash` vs. pdqhash 0.2.9
 
-An index can store each 64-digit hexadecimal value as 32 bytes, halving the payload. Keep the original byte order and restore leading zeros when formatting the string. Preserve the sequence order and all associated metadata. Round-trip checks recovered every tested value. This is an optional storage format. The public API and hashing cost are unchanged.
+| Input | Time vs. reference | Speedup | Rust (µs) | Reference (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| 64×64 noise | **85.89% less** | 7.09× | 69.77 | 494.398 |
+| 512×512 noise | **67.79% less** | 3.10× | 3,240.994 | 10,062.514 |
+| 512×512 pattern | **67.08% less** | 3.04× | 3,337.08 | 10,136.271 |
+| 640×480 noise | **76.49% less** | 4.25× | 3,653.514 | 15,537.716 |
+| 1024×1024 noise | **75.17% less** | 4.03× | 15,111.277 | 60,866.593 |
 
-## Performance and resource use
+### `hash_threat_exchange` vs. ThreatExchange
 
-The v7 run checked all 10 cases below against freshly executed references and the v6 outputs. The v6 column gives the earlier Rust median for the same input. The two runs were independent, so changes between releases also reflect machine load.
+| Input | Time vs. reference | Speedup | Rust (µs) | Reference (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| 64×64 noise | **52.51% less** | 2.11× | 68.366 | 143.963 |
+| 512×512 noise | **52.04% less** | 2.09× | 3,009.205 | 6,274.455 |
+| 512×512 pattern | **48.66% less** | 1.95× | 3,100.187 | 6,038.769 |
+| 640×480 noise | **23.93% less** | 1.31× | 3,691.885 | 4,853.378 |
+| 1024×1024 noise | **56.94% less** | 2.32× | 13,635.884 | 31,669.582 |
 
-Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process ran on one logical CPU. Different cases could run concurrently. Times are per call. Noise uses NumPy 2.3.5 with a fresh default_rng(51979) for each RGB size. The pattern combines gradients, XOR and products of pixel coordinates.
+<details>
+<summary>hash — latency, throughput, CPU, memory, allocations and I/O</summary>
 
-CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations. Rust used one thread.
+Each row uses 51 warm Rust calls and 21 reference calls. CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations.
 
-### `hash` and pdqhash 0.2.9
-
-All 5 outputs matched. Rust had a lower median in 5 of 5 cases. Each row uses 51 warm Rust calls and 21 reference calls. A ratio above 1 favors Rust.
-
-| Input | v6 µs | v7 µs | v7 p95 µs | Ref µs | Ref p95 µs | Ref / Rust | Calls/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 64×64 noise | 68.50 | 69.77 | 1312.4 | 494.4 | 6403.3 | 7.086× | 14,333 |
-| 512×512 noise | 2691.3 | 3241.0 | 4030.9 | 10,063 | 14,014 | 3.105× | 308.5 |
-| 512×512 pattern | 2673.2 | 3337.1 | 4485.6 | 10,136 | 12,264 | 3.037× | 299.7 |
-| 640×480 noise | 5488.3 | 3653.5 | 4720.9 | 15,538 | 52,959 | 4.253× | 273.7 |
-| 1024×1024 noise | 12,323 | 15,111 | 29,310 | 60,867 | 69,453 | 4.028× | 66.18 |
+| Input | Rust p95 µs | Ref p95 µs | Rust calls/s |
+| --- | ---: | ---: | ---: |
+| 64×64 noise | 1312.4 | 6403.3 | 14,333 |
+| 512×512 noise | 4030.9 | 14,014 | 308.5 |
+| 512×512 pattern | 4485.6 | 12,264 | 299.7 |
+| 640×480 noise | 4720.9 | 52,959 | 273.7 |
+| 1024×1024 noise | 29,310 | 69,453 | 66.18 |
 
 | Input | CPU µs | Ref CPU µs | Peak RSS MiB | Ref RSS MiB | End PSS MiB | Peak VM MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -61,9 +74,6 @@ All 5 outputs matched. Rust had a lower median in 5 of 5 cases. Each row uses 51
 | 512×512 pattern | 3151.3 | 10,175 | 4.66 | 27.26 | 2.08 | 10.22 |
 | 640×480 noise | 4433.2 | 19,396 | 5.16 | 28.46 | 2.35 | 10.56 |
 | 1024×1024 noise | 17,151 | 62,612 | 12.91 | 47.53 | 4.34 | 19.22 |
-
-<details>
-<summary>Rust allocations, throughput and operating system counters</summary>
 
 Each heap column is in bytes. The allocation counts separate new allocations and reallocations. Growth sums requests plus positive resize increments. Output is live heap held by the returned value.
 
@@ -107,17 +117,18 @@ Disk traffic, block I/O operations and scheduling counters below cover the full 
 
 </details>
 
-### `hash_threat_exchange` and ThreatExchange 6f96957
+<details>
+<summary>hash_threat_exchange — latency, throughput, CPU, memory, allocations and I/O</summary>
 
-All 5 outputs matched. Rust had a lower median in 5 of 5 cases. Each row uses 51 warm Rust calls and 21 reference calls. A ratio above 1 favors Rust.
+Each row uses 51 warm Rust calls and 21 reference calls. CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations.
 
-| Input | v6 µs | v7 µs | v7 p95 µs | Ref µs | Ref p95 µs | Ref / Rust | Calls/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 64×64 noise | 67.99 | 68.37 | 390.6 | 144.0 | 287.0 | 2.106× | 14,627 |
-| 512×512 noise | 2776.9 | 3009.2 | 4007.0 | 6274.5 | 18,752 | 2.085× | 332.3 |
-| 512×512 pattern | 2883.9 | 3100.2 | 4693.2 | 6038.8 | 7436.8 | 1.948× | 322.6 |
-| 640×480 noise | 3171.7 | 3691.9 | 5287.2 | 4853.4 | 6811.4 | 1.315× | 270.9 |
-| 1024×1024 noise | 12,301 | 13,636 | 18,448 | 31,670 | 37,551 | 2.323× | 73.34 |
+| Input | Rust p95 µs | Ref p95 µs | Rust calls/s |
+| --- | ---: | ---: | ---: |
+| 64×64 noise | 390.6 | 287.0 | 14,627 |
+| 512×512 noise | 4007.0 | 18,752 | 332.3 |
+| 512×512 pattern | 4693.2 | 7436.8 | 322.6 |
+| 640×480 noise | 5287.2 | 6811.4 | 270.9 |
+| 1024×1024 noise | 18,448 | 37,551 | 73.34 |
 
 | Input | CPU µs | Ref CPU µs | Peak RSS MiB | Ref RSS MiB | End PSS MiB | Peak VM MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -126,9 +137,6 @@ All 5 outputs matched. Rust had a lower median in 5 of 5 cases. Each row uses 51
 | 512×512 pattern | 3274.3 | 6192.2 | 4.72 | 4.48 | 2.13 | 10.22 |
 | 640×480 noise | 3363.1 | 5390.3 | 5.10 | 4.95 | 2.26 | 10.56 |
 | 1024×1024 noise | 13,185 | 32,157 | 13.07 | 12.73 | 4.49 | 19.22 |
-
-<details>
-<summary>Rust allocations, throughput and operating system counters</summary>
 
 Each heap column is in bytes. The allocation counts separate new allocations and reallocations. Growth sums requests plus positive resize increments. Output is live heap held by the returned value.
 
@@ -175,23 +183,23 @@ Disk traffic, block I/O operations and scheduling counters below cover the full 
 <details>
 <summary>Measurement method</summary>
 
-The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. First call reports one cold measurement. A separate CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
+Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process used one logical CPU. Different inputs could run concurrently.
 
-A separate Rust executable records live heap bytes above the pre-call baseline. The input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the cases and reference versions shown.
+Noise uses NumPy 2.3.5 with a fresh default_rng(51979) for each RGB size. The pattern combines gradients, XOR and products of pixel coordinates.
 
-</details>
+The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. The CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
 
-<details>
-<summary>Other implementations in the earlier benchmark</summary>
-
-The following timings come from the previous comparison on its standard input. They are kept separate because the measurement sessions and some output formats differ.
-
-| Earlier input | Implementation | Median µs | p95 µs | Output or scope |
-| --- | --- | ---: | ---: | ---: |
-| 512×512 | pdqhash 0.1.1 Rust (original orientation) | 5607.8 | 6104.6 | original orientation only |
-| 512×512 | pdqhash 0.2.11 | 8745.5 | 20,051 | no difference recorded |
+A separate Rust executable measures live heap bytes above the pre-call baseline. Input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the inputs and reference profiles shown.
 
 </details>
+
+## Implementation notes
+
+The vertical box filter updates every column sum in one pass over contiguous rows. It adds incoming samples before subtracting outgoing ones, preserving single-precision rounding even for a one-pixel window. All eight orientations share one DCT, with transposition and sign changes applied to its coefficients.
+
+### Lossless index storage
+
+An index can store each 64-digit hexadecimal value as 32 bytes, halving the payload. Keep the original byte order and restore leading zeros when formatting the string. Preserve the sequence order and all associated metadata.
 
 ## Development
 
@@ -199,8 +207,8 @@ Run `cargo test --all-features` with Rust 1.90 or later.
 
 ## References
 
-- <https://github.com/facebook/ThreatExchange/tree/6f969578753cb3b772f2cf0005584d7c90beac16>
+- [ThreatExchange reference source](https://github.com/facebook/ThreatExchange/tree/6f969578753cb3b772f2cf0005584d7c90beac16)
 
 ## Origin and license
 
-Original Rust implementation at revision `cf2593cf24a7f5633393ce2afda87690086749eb`. See [AGPL-3.0-or-later](https://github.com/3esmit/perceptual-pdq/blob/568c48922a94c126152c7788b0c6660423091b1f/LICENSE).
+This Rust implementation is licensed under [AGPL-3.0-or-later](https://github.com/3esmit/rust-pdq/blob/main/LICENSE).
