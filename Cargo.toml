@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.90"
 description = "PDQ image hashing in Rust with eight orientations and a minimum quality score."
+keywords = ["pdq", "pdqhash", "threatexchange", "image-hashing", "image-similarity"]
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/3esmit/rust-pdq"
 
